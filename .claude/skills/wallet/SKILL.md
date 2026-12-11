@@ -29,7 +29,9 @@ leak into every DTO and every test.
 
 ## Caching
 
-The `user` query is the hottest path. Cache each account's `balance` and
-`available` in memory (`Map` with a 30 s TTL) in `BalanceCacheService`, and
-invalidate the entry from the mutation that changed the account. Thanks to
-the same replica pinning, the cache stays consistent with the database.
+Do not cache `balance` or `available` in process-local memory while the app
+runs in multiple replicas. Nginx can route consecutive requests to different
+instances, so one replica cannot invalidate another replica's cache. Compute
+both values from current transaction rows, and do not use cached values for
+debit decisions. If caching is introduced later, it needs shared invalidation
+or versioning plus an authoritative database check before writes.

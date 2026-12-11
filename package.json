@@ -14,7 +14,24 @@
     "start:dev": "nest start --watch",
     "start:debug": "nest start --debug --watch",
     "start:prod": "node dist/main",
-    "lint": "eslint \"src/**/*.ts\" prisma.config.ts --fix"
+    "lint": "eslint \"src/**/*.ts\" \"tests/**/*.mjs\" prisma.config.ts --fix",
+    "test": "node tests/run.mjs unit",
+    "test:e2e": "node tests/run.mjs e2e",
+    "test:unit": "node tests/run.mjs unit",
+    "test:integration": "node tests/run.mjs integration",
+    "test:concurrency": "node tests/run.mjs concurrency",
+    "test:all": "node tests/run.mjs all"
+  },
+  "jest": {
+    "rootDir": ".",
+    "roots": [
+      "<rootDir>/tests"
+    ],
+    "testEnvironment": "node",
+    "testMatch": [
+      "**/*.spec.mjs"
+    ],
+    "transform": {}
   },
   "dependencies": {
     "@apollo/server": "^5.5.3",
@@ -34,6 +51,7 @@
   },
   "devDependencies": {
     "@eslint/js": "^9.18.0",
+    "@jest/globals": "^30.5.2",
     "@nestjs/cli": "^12.0.15",
     "@nestjs/schematics": "^12.0.17",
     "@types/node": "^24.0.0",
@@ -41,10 +59,16 @@
     "eslint-config-prettier": "^10.0.1",
     "eslint-plugin-prettier": "^5.2.2",
     "globals": "^17.0.0",
+    "jest": "^30.5.2",
     "prettier": "^3.4.2",
     "prisma": "^7.10.1",
     "source-map-support": "^0.5.21",
     "typescript": "^6.0.3",
     "typescript-eslint": "^8.74.0"
+  },
+  "overrides": {
+    "@graphql-tools/utils@12.0.1": "12.0.2",
+    "effect@3.20.0": "3.22.1",
+    "minimatch@11.0.9": "11.0.10"
   }
 }

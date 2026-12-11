@@ -1,5 +1,16 @@
 /dist
 /node_modules
-/src/generated
 *.tsbuildinfo
 .env
+
+/.test-artifacts/
+
+.DS_Store
+
+.env.*
+!.env.example
+*.log
+*.dump
+*.sql.gz
+
+/src/generated/

@@ -1,0 +1,14 @@
+node_modules
+dist
+src/generated
+.git
+.env
+.env.*
+coverage
+*.tsbuildinfo
+npm-debug.log*
+.test-artifacts
+.DS_Store
+*.log
+*.dump
+*.sql.gz
