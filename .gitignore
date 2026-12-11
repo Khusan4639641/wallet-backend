@@ -14,3 +14,8 @@
 *.sql.gz
 
 /src/generated/
+
+# Local agent instructions are preserved on develop.
+/.claude/
+/AGENTS.md
+/CLAUDE.md

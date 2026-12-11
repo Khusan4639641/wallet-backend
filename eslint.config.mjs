@@ -30,11 +30,4 @@ export default tseslint.config(
       'prettier/prettier': ['error', { endOfLine: 'auto' }],
     },
   },
-  {
-    files: ['tests/**/*.mjs'],
-    extends: [tseslint.configs.disableTypeChecked],
-    languageOptions: {
-      parserOptions: { projectService: false, project: false },
-    },
-  },
 );

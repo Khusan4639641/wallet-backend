@@ -1,129 +1,74 @@
 # Wallet
 
-An educational wallet API with users, multi-currency accounts, transaction history,
-reservations and monthly cash-flow statistics. Two instances of one NestJS application
-share a PostgreSQL ledger; this is not a microservices deployment or a production-readiness claim.
-This is an AI-assisted learning implementation. It does not satisfy the original
-assignment's prohibition on AI use and must not be presented as independently completed work.
+An AI-assisted learning wallet API with users, accounts, transaction history and
+monthly statistics. The original assignment prohibits AI; this implementation
+must not be presented as independently completed work.
 
-## Stack and requirements
+## Stack and startup
 
-Locked dependency versions: NestJS core **12.6.3**, NestJS GraphQL **14.2.2**,
-Apollo Server **5.5.3**, GraphQL **16.15.0**, Prisma client/CLI **7.10.1**,
-pg **8.23.1**, TypeScript **6.0.3**, Jest **30.5.2** (`package-lock.json`).
-Docker uses Node **22 Alpine** (digest pinned in `Dockerfile`), PostgreSQL **19**
-and the moving `nginx:alpine` tag. Verified containers: Node 22.23.1, PostgreSQL
-19.0 and Nginx 1.31.3. Verified host tools: Node 22.23.5, npm 10.9.9 and Docker
-Compose 2.40.3. Tags alone do not pin patch versions.
-
-Requirements: Node.js 22+, npm, Docker Engine with Compose v2 and permission to
-use its daemon, plus curl for the HTTP probe. Linux Docker is required by the managed system-test runner.
-Port 3023 must be free for Compose. System tests check at least 1 GiB free RAM
-and 512 MiB free disk and use a bounded 512 MiB PostgreSQL tmpfs.
-
-## Quick start and Docker Compose
-
-From the repository root, for a new local development environment:
+Node.js 22, NestJS 12.6.3, Apollo Server 5.5.3, GraphQL 16.15.0, Prisma 7.10.1,
+PostgreSQL 19 and Nginx. Local development also uses TypeScript 6 and ESLint 9.
+Docker Engine and Compose v2 are required; localhost port 3023 must be free.
 
 ```bash
-npm ci
-npm run build
 docker compose up --build -d
 ```
 
-Open **http://localhost:3023/graphql** (Apollo landing page / GraphQL POST endpoint).
-Wait for this read-only probe to return `data.ping = "pong"` before using the API:
+Compose starts a fresh database on first use, applies committed migrations and
+seed data, then runs two NestJS replicas behind Nginx. Existing `db-data` is reused.
+GraphQL endpoint: **http://localhost:3023/graphql**. Wait for `{ ping }` to return
+`pong`. Stop this environment with `docker compose stop`; keep its data volume.
 
-```bash
-curl --fail-with-body http://localhost:3023/graphql \
-  -H 'Content-Type: application/json' \
-  --data '{"query":"{ ping }"}'
+Compose supplies `DATABASE_URL`. A host-run app needs its own reachable PostgreSQL
+URL in the environment or ignored `.env`; `.env.example` has local demo credentials.
+`PORT` defaults to 3000 inside the app. Do not use the demo password in production.
+
+For local checks: `npm ci`, `npm run build`,
+`npx tsc --noEmit --incremental false -p tsconfig.build.json`, `npm run lint`.
+The full application and all 105 regression scenarios are saved on `develop`.
+There are no test scripts or Jest dependencies on `main`.
+
+## Financial mutations
+
+Use these examples only against disposable data. Seeded accounts 101 and 102 use USD.
+Each key identifies one successful operation; repeat the same request to replay it.
+
+```graphql
+mutation {
+  deposit(accountId: 101, amount: 10.25, idempotencyKey: "example-deposit-001") {
+    id amount status createdAt
+  }
+}
 ```
 
-Compose starts `db`, the one-shot `migrate` service, two `app` replicas and `nginx`.
-An existing named `db-data` volume is reused. Pending migrations can write seed/schema
-data: select the intended environment before startup. Do not point development
-commands at a database you need to preserve. Inspect services and configuration:
-
-```bash
-docker compose config --quiet
-docker compose ps
+```graphql
+mutation {
+  withdraw(accountId: 101, amount: 1.25, idempotencyKey: "example-withdraw-001") {
+    id amount status createdAt
+  }
+}
 ```
 
-To stop this Compose project while retaining its data:
-
-```bash
-docker compose stop
+```graphql
+mutation {
+  transfer(fromAccountId: 101, toAccountId: 102, amount: 2.50,
+           idempotencyKey: "example-transfer-001") {
+    id amount status createdAt
+  }
+}
 ```
 
-The existing `make up`/`make down` targets invoke a teardown with `-v` and can delete
-this project's data volume. Use the explicit Compose commands above for normal work.
+Amounts must be positive, have at most two decimal places and not exceed
+1,000,000,000 per operation. Transfers require different accounts with equal
+currencies; withdrawals and transfers check available funds. Always inspect
+GraphQL `errors` and `extensions.code`, even after HTTP 200.
 
-## Environment and migrations
+## Original Query.user and actual results
 
-| Variable | Meaning |
-| --- | --- |
-| `DATABASE_URL` | Required PostgreSQL connection URL for Prisma and migrations |
-| `PORT` | API listen port; defaults to 3000 |
-| `NODE_ENV` | Runtime mode; runtime image sets `production` |
-
-`.env.example` contains local development credentials, not production secrets.
-Compose supplies its own `DATABASE_URL` pointing at `db:5432/postgres`; the database
-port is not published to the host. A host-run application needs its own reachable
-PostgreSQL URL. For local commands export the URL or put it in the ignored `.env`.
-Do not commit real credentials. Test-specific image/artifact overrides are described
-in [tests/README.md](tests/README.md).
-
-```bash
-npx prisma migrate deploy
-```
-
-Run that command only against a verified intended database. Existing migrations create
-the schema, seed 10 users / 19 accounts / 70 transactions, synchronize sequences after
-explicit IDs, and add the nullable unique idempotency key. Applied migrations are
-tracked by Prisma; rerunning `deploy` applies only pending migrations. Compose runs
-this through a build-stage image after PostgreSQL becomes healthy, before either
-replica starts. Runtime containers run `node dist/main.js` and do not contain Prisma CLI.
-Use `migrate deploy`, not `migrate dev` or `db push`, to reproduce the committed schema.
-
-## Architecture
-
-```mermaid
-flowchart LR
-    Client[GraphQL Client] --> Nginx
-    Nginx --> R1[NestJS Replica 1]
-    Nginx --> R2[NestJS Replica 2]
-    R1 --> P1[Prisma client 1]
-    R2 --> P2[Prisma client 2]
-    P1 --> DB[(PostgreSQL)]
-    P2 --> DB
-```
-
-Nginx resolves Docker's `app` service into a shared upstream pool and balances
-requests across replicas; there is no client affinity. Each replica has its own
-Prisma client and uses the same database. No replica-local balance cache is used.
-Financial writes lock account rows in ascending ID order inside Read Committed
-interactive transactions, then reread available funds before inserting one completed
-ledger row. Transfers lock both accounts. PostgreSQL locks and a unique key index
-coordinate replicas; an in-process mutex would not be sufficient.
-
-`Query.user` loads its related rows using batched SQL inside one read-only
-RepeatableRead transaction. All balances, history and statistics in that one user
-aggregate share a snapshot. This guarantee is per `user` resolution, not across
-separate HTTP requests or multiple aliased `user` fields. Lock waits are bounded to
-2 seconds and interactive transactions to 10 seconds. Nginx bounds upstream connection
-attempts to 1 second during replica loss; this does not guarantee zero downtime.
-There is no application-level automatic financial retry; Nginx does not enable
-retries of non-idempotent requests after they have been sent upstream.
-
-## Query.user and actual seed responses
-
-User names are trimmed and matched exactly, case-sensitively. Duplicate names select
-the smallest ID. A missing user returns `null`; Dave has empty accounts/statistics;
-a blank name returns `BAD_USER_INPUT`.
-
-The following is the original task selection, without extra fields. Replace only
-the name with Bob or Charlie to reproduce their responses:
+Names are trimmed and matched exactly, case-sensitively; a missing user returns
+`null`. The following is the original selection. Change only the name to Bob or
+Charlie to reproduce their responses. These complete JSON responses were read
+from the original 10-user / 19-account / 70-transaction dataset on 2026-12-11.
 
 ```graphql
 query {
@@ -147,11 +92,6 @@ query {
   }
 }
 ```
-
-The following are actual GraphQL JSON responses captured on 2026-12-11 from the
-original database (10 users, 19 accounts, 70 transactions), using the original query
-with only its name argument changed. No mutation was run against that database. All result fields and
-rows are included; values are snapshots, not live examples.
 
 ### Alice
 
@@ -663,149 +603,21 @@ rows are included; values are snapshots, not live examples.
 }
 ```
 
-### Monthly statistics and currency
+## Limits
 
-```graphql
-query {
-  user(name: "Alice") {
-    monthlyStats { month currency income expense count }
-  }
-}
-```
-
-Statistics group by **UTC calendar month and currency**; a month can have several
-rows. Select `currency` to distinguish USD, EUR, etc. The old selection remains
-valid, but without currency it cannot identify otherwise identical month labels.
-Only completed flows crossing the user's account boundary count. Transfers between
-the user's own accounts do not create income/expense. Refunds count as income;
-counts use unique transaction IDs. There is no currency conversion or mixed-currency total.
-
-## Deposit, withdraw and transfer
-
-Run these examples **only in a disposable test environment**. IDs 101 and 102 are
-Alice's seeded USD accounts. Each separate request below creates a completed row;
-repeating the identical request with its key returns that row instead.
-
-```graphql
-mutation {
-  deposit(accountId: 101, amount: 10.25, idempotencyKey: "docs-deposit-001") {
-    id amount status parentId createdAt
-  }
-}
-```
-
-```graphql
-mutation {
-  withdraw(accountId: 101, amount: 1.25, idempotencyKey: "docs-withdraw-001") {
-    id amount status parentId createdAt
-  }
-}
-```
-
-```graphql
-mutation {
-  transfer(fromAccountId: 101, toAccountId: 102, amount: 2.50,
-           idempotencyKey: "docs-transfer-001") {
-    id amount status parentId createdAt
-  }
-}
-```
-
-Amounts must be positive, have at most two decimal places and not exceed
-1,000,000,000.00 per operation. Account IDs must be positive GraphQL Int values.
-Withdrawals/transfers cannot spend active reservations. Transfer endpoints must
-differ and have matching currencies. A transfer creates one ledger row, with
-signed outgoing/incoming appearances in account history. Mutation row amounts
-are positive, including withdrawals; history signs depend on the account viewpoint.
-
-### Idempotency
-
-All three mutations accept optional `idempotencyKey: String`. Omission or explicit
-`null` keeps independent execution with **no replay protection**. Keys are case-sensitive,
-global across accounts and mutation types, and retained for the ledger row's lifetime.
-Use globally unique keys (for example UUIDs). Valid keys contain 1–128 ASCII letters,
-digits, dots, underscores, colons or hyphens and start with a letter or digit.
-
-A committed key with identical endpoints and normalized cent amount returns the
-original ID, timestamp and transaction, even after available funds change.
-Different parameters return `IDEMPOTENCY_CONFLICT`. Only successful operations bind
-a key; rollback/rejection does not consume it. After losing a response, a client
-can explicitly repeat the same request/key. No automatic retry is performed.
-Deletion or editing of committed ledger rows is outside this guarantee. A key is
-not authentication, authorization or a secret user namespace.
-
-### Errors
-
-Always inspect GraphQL `errors` and `extensions.code`; HTTP 200 is not proof of
-financial success. Domain codes are `BAD_USER_INPUT`, `ACCOUNT_NOT_FOUND`,
-`INSUFFICIENT_FUNDS`, `MONEY_RANGE_EXCEEDED`, `IDEMPOTENCY_CONFLICT`, `LOCK_TIMEOUT`
-and `TRANSACTION_TIMEOUT`. Unexpected failures return `INTERNAL_SERVER_ERROR`.
-GraphQL parsing/validation have their standard request codes. API responses exclude
-SQL/Prisma diagnostics and stack traces; original unexpected/timeout diagnostics
-are logged server-side. Logs require appropriate access controls.
-
-## Automated testing
-
-```bash
-npm test
-npm run test:unit
-npm run test:integration
-npm run test:e2e
-npm run test:concurrency
-npm run test:all
-```
-
-There are **53 unit + 13 integration + 24 E2E + 15 concurrency = 105 tests**.
-`npm test` and `test:unit` are aliases. System commands manage a fresh PostgreSQL
-cluster and two replicas; existing databases are not used. They require compatible
-cached Docker images. See [tests/README.md](tests/README.md) for image preparation,
-isolation, cleanup, group selection and evidence.
-
-Quality checks:
-
-```bash
-npm run build
-npx tsc --noEmit --incremental false -p tsconfig.build.json
-npm run lint
-```
-
-`lint` includes `--fix` and may edit files. Review changes before submission.
-
-## Known limitations and ledger semantics
-
-- Storage and the public API still use Float. Decimal inputs are interpreted as
-  bigint cents and accumulated exactly, but JSON numbers cannot express every
-  decimal amount. Values exceeding `Number.MAX_SAFE_INTEGER` cents **or** failing
-  an exact decimal Float round trip are rejected with `MONEY_RANGE_EXCEEDED`.
-  The safe output set is not a simple continuous maximum; the per-operation limit
-  is separate. Invalid mutation amounts return `BAD_USER_INPUT`.
-- There is no full authentication or account ownership authorization. Any API
-  caller can address accounts. The global key namespace is not tenant isolation.
-- Without a key there is no idempotency; keys have no TTL or dedicated retention API.
-- There is no FX conversion. Currency grouping is mandatory in calculations, while
-  GraphQL selection of `monthlyStats.currency` remains optional for compatibility.
-- Queries and writes load account history; no pagination or materialized balances
-  are provided. Large histories or contention may exceed transaction/lock limits.
-- Only COMPLETED movements affect balance, including linked refunds. FAILED rows
-  have no balance effect. Only root outgoing HELD rows reserve funds. Completed
-  children from that account reduce the remaining hold; any FAILED child from
-  that account cancels it. Remaining reserve is clamped at zero; available is
-  `max(balance - reserved, 0)`. Incoming HELD rows do not reserve recipient funds.
-  These are the chosen learning-data semantics, not a universal payment lifecycle.
-- History includes all statuses and linked rows, ordered by timestamp/ID descending;
-  a self-transfer in seed data nets to zero. New self-transfers are rejected.
-- The 2026-12-11 dependency audit reports 18 moderate development-tool findings
-  through Jest/glob/minimatch; the production dependency audit reports zero findings.
-  Scoped same-major overrides patch GraphQL Tools, Effect and minimatch 11.
-  Remaining older glob/minimatch branches need compatible upstream releases or a
-  separately reviewed major migration. Audit results are a snapshot, not a security guarantee.
-- The finite suite is not load/soak testing or proof of production security/availability.
-
-## Ownership and AI assistance
-
-[DECISIONS.md](DECISIONS.md) records implemented choices and code references.
-Its OWNER blocks must be answered by the owner in their own words; tools must not
-invent the owner's rationale. The original assignment prohibits AI use. This implementation used AI assistance
-for implementation, regression testing and documentation, so it must be presented
-only as an AI-assisted learning project, not as an independently completed assignment. The owner remains responsible for explaining, reviewing
-and validating the submitted project, including differences from template skills.
+- GraphQL and PostgreSQL retain Float. Calculations use bigint cents; unsafe
+  outputs fail with `MONEY_RANGE_EXCEEDED` instead of losing cents.
+- There is no full authentication or account ownership authorization.
+- Idempotency keys are case-sensitive, global and retained with ledger rows.
+  Reusing a key with different parameters returns `IDEMPOTENCY_CONFLICT`.
+  Omitted/null keys have no replay protection. The app never retries writes.
+- There is no currency conversion. Monthly statistics group completed external
+  flows by UTC month and currency, excluding transfers within one user's accounts.
+  Select `monthlyStats { month currency income expense count }` to identify each
+  currency; the original selection remains valid but omits that distinction.
+- Outgoing root HELD rows reserve funds. Completed children reduce the remainder;
+  a FAILED child cancels it. Completed refunds count as incoming money.
+- Large histories and contention can hit transaction/lock timeouts. There is no
+  pagination, materialized balance, key TTL or high-availability database setup.
+- Passing checks is not a production-readiness guarantee. Dependency and operational
+  security still require review. Technical behavior is recorded in [DECISIONS.md](DECISIONS.md).

@@ -6,7 +6,7 @@ WORKDIR /app
 COPY package.json package-lock.json ./
 COPY prisma.config.ts tsconfig.json ./
 COPY prisma ./prisma
-RUN npm ci
+RUN npm ci && npm cache clean --force
 
 # Compile the application with the generated client.
 COPY nest-cli.json tsconfig.json tsconfig.build.json ./
@@ -21,7 +21,7 @@ ENV NODE_ENV=production
 # Install only production dependencies; skip postinstall because Prisma Client
 # was generated in the build stage.
 COPY package.json package-lock.json ./
-RUN npm ci --omit=dev --ignore-scripts
+RUN npm ci --omit=dev --ignore-scripts && npm cache clean --force
 
 # Run the compiled application as the unprivileged Node user.
 COPY --from=build /app/dist ./dist
